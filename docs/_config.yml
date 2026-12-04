@@ -1,0 +1,10 @@
+title: resolute
+description: AI-assisted Git conflict resolution for Vim
+repository: weerdmonk/resolute-vim
+theme: jekyll-theme-minimal
+markdown: kramdown
+exclude:
+  - vendor
+  - Gemfile
+  - Gemfile.lock
+  - .bundle

@@ -1,0 +1,418 @@
+*resolute.txt*	AI-assisted Git conflict resolution for Vim
+ vim:tw=78:ts=8:noet:ft=help:norl:
+
+Author: weerdmonk
+Version: 1.0.0
+Description: Resolve Git merge / rebase conflicts with an AI editing runtime,
+	later mergiraf remains the structural merge driver.
+
+============================================================================
+CONTENTS                                        *resolute-contents*
+============================================================================
+
+  1. Introduction ........................................... |resolute-intro|
+  2. Installation and loading ........................ |resolute-install|
+  3. Commands ......................................... |resolute-commands|
+  4. Resolve modes .................................... |resolute-modes|
+  5. Backend .......................................... |resolute-backend|
+  6. Configuration .................................... |resolute-config|
+  7. Migration ........................................ |resolute-migration|
+
+============================================================================
+INTRODUCTION                                       *resolute-intro*
+============================================================================
+
+resolute is a Vim plugin that resolves Git merge / rebase conflicts through an
+AI editing runtime, while `mergiraf` stays the merge driver.
+
+The AI never runs on a conflict that mergiraf could have solved structurally;
+it only sees conflicts that survived the structural merge.
+
+------------------------------------------------------------------------------
+OVERVIEW                                          *resolute-overview*
+------------------------------------------------------------------------------
+
+Resolve conflicts through the AI backend, interactively or unattendedly, or
+deterministically through a conflict side.
+
+Commands:
+
+    :ResolveConflict         resolve one block at the cursor or range
+    :ResolveNextConflict     resolve the next block at or after the cursor
+    :ResolveAllConflicts     resolve every block, bottom-up (batch)
+    :ResolveStatus           print the detected operation and revisions
+
+resolute ships two Vim-side loadable forms and one headless command:
+
+    1. The full plugin      `plugin/resolute.vim` + `autoload/resolute.vim`.
+    2. The standalone       `scripts/resolute.vim` (single file).
+    3. The headless CLI     `scripts/resolute.py` / `git resolute` (see
+                            `developer_reference/RESOLUTE.md`).
+
+Both Vim forms expose the same `:Resolve*` commands. The full plugin is the
+recommended form; the standalone file is a convenience for a checkout that
+must be loaded without a plugin manager.
+
+============================================================================
+INSTALLATION AND LOADING                        *resolute-install*
+============================================================================
+
+resolute can be loaded either as the full plugin or as the standalone
+single-file plugin. This section covers both, the package managers, and the
+classic Vim commands.
+
+------------------------------------------------------------------------------
+REQUIREMENTS                                  *resolute-install-requirements*
+------------------------------------------------------------------------------
+
+    - Vim 8.2+ with `+python3` support (or the `curl` executable, see
+      |resolute-backend-shim|).
+    - An AI editing runtime on the runtime path (the built-in shim needs only
+      Python; the vim-ai backend needs the vim-ai plugin).
+    - An AI service key, provided through the AI role file, an environment
+      variable, or a token file.
+    - `mergiraf` installed and configured as the merge driver for the
+      languages you resolve.
+
+------------------------------------------------------------------------------
+FULL PLUGIN (RECOMMENDED)                     *resolute-install-full*
+------------------------------------------------------------------------------
+
+The full plugin is the directory layout:
+
+    plugin/resolute.vim     defaults + the four :Resolve* commands
+    autoload/resolute.vim   all implementation functions (resolute#...)
+
+Load it with any Vim package manager, with the classic runtime path command,
+or with the native package system.
+
+Package managers ~
+>
+    " vim-plug
+    Plug 'weerdmonk/resolute-vim'
+
+    " Vundle
+    Plugin 'weerdmonk/resolute-vim'
+
+    " packer.nvim
+    use 'weerdmonk/resolute-vim'
+
+    " lazy.nvim
+    { 'weerdmonk/resolute-vim' }
+
+    " dein.vim
+    call dein#add('weerdmonk/resolute-vim')
+
+    " vim-packager
+    call packager#add('weerdmonk/resolute-vim', { 'type': 'opt' })
+<
+
+Classic Vim commands ~
+
+Add the repository root to the runtime path and restart Vim (or re-source
+your vimrc):
+>
+    set runtimepath^=/path/to/resolute-vim
+<
+Native packages ~
+
+Clone the repository into a package start directory:
+>
+    git clone https://github.com/weerdmonk/resolute-vim.git \
+        ~/.vim/pack/resolute/start/resolute-vim
+<
+or, for an optional package that you load on demand:
+>
+    :packadd resolute-vim
+<
+Pathogen / manual bundle ~
+>
+    git clone https://github.com/weerdmonk/resolute-vim.git \
+        ~/.vim/bundle/resolute-vim
+<
+Runcommand / vimrc files ~
+
+A vimrc that loads the full plugin from a checkout, for example
+`~/.vimrc` or `~/.config/nvim/init.vim`:
+>
+    set runtimepath^=/path/to/resolute-vim
+<
+or the dedicated `scripts/resolute.vimrc` that ships with the repository
+(see |resolute-install-standalone|).
+
+After loading, confirm the plugin is active:
+>
+    :ResolveStatus
+<
+------------------------------------------------------------------------------
+STANDALONE SINGLE-FILE PLUGIN                 *resolute-install-standalone*
+------------------------------------------------------------------------------
+
+`scripts/resolute.vim` is a single, self-contained Vim script. It defines the
+same `:ResolveConflict` command and its own script-local helpers, and it does
+not require `autoload/resolute.vim`. Use it when you want to load the resolver
+from one file without a plugin manager.
+
+Enable it in a vimrc with an absolute path derived from the vimrc's own
+location, so the load does not depend on the current working directory:
+>
+    let s:root = expand('<sfile>:p:h')
+    execute 'source ' . fnameescape(s:root . '/scripts/resolute.vim')
+<
+A minimal standalone vimrc that also puts the AI editing runtime on the
+runtime path:
+>
+    set runtimepath^=/path/to/vim-ai
+    set runtimepath^=/path/to/vim-ai-provider-<backend>
+    let s:root = expand('<sfile>:p:h')
+    execute 'source ' . fnameescape(s:root . '/scripts/resolute.vim')
+<
+The repository also ships a ready-made example, `scripts/resolute.vimrc`, that
+sets the runtime path for the AI editing runtime, loads the full plugin, and
+selects the backend. Review its paths before use; the external AI runtime
+paths are user-specific.
+
+Note ~
+The standalone file only provides `:ResolveConflict`. For the full command set
+(`:ResolveNextConflict`, `:ResolveAllConflicts`, `:ResolveStatus`) load the
+full plugin instead (|resolute-install-full|).
+
+============================================================================
+COMMANDS ............................................. *resolute-commands*
+============================================================================
+
+*:ResolveConflict*
+    Resolve the single conflict block intersecting the cursor or the given
+    range. Accepts optional user guidance.
+
+    :ResolveConflict [guidance]
+
+    The command is defined with `-range -nargs=*`; a visual selection or an
+    explicit range (for example `:12,30ResolveConflict`) selects the block to
+    resolve.
+
+*:ResolveNextConflict*
+    Jump to and resolve the first block at or after the cursor.
+
+*:ResolveAllConflicts*
+    Resolve every block in the buffer, bottom-up (unattended batch mode).
+    Stops on the first failure; never stages a file that still contains
+    conflict markers.
+
+*:ResolveStatus*
+    Print the detected repository operation and the revisions involved.
+
+============================================================================
+RESOLVE MODES ........................................ *resolute-modes*
+============================================================================
+
+The resolver picks how a conflict block is resolved:
+
+    ai        LLM resolution through the AI backend (default).
+    left      Deterministic: current side before the separator.
+    right     Deterministic: incoming side after the separator.
+    base      Deterministic: ancestor side.
+    upstream  Alias of "right".
+
+The effective mode is the per-call override, or the global setting
+|g:resolute_mode|.
+
+The `:Resolve*` commands take no mode argument. Use the global setting or the
+programmatic API to pick a mode:
+>
+    call resolute#ResolveConflict(1, 5, '', 'left')
+    call resolute#ResolveAllConflicts('right')
+    call resolute#ResolveNextConflict('base')
+<
+Unknown modes fail with a warning.
+
+============================================================================
+BACKEND ................................................ *resolute-backend*
+============================================================================
+
+Every AI edit goes through a backend function. The default is the built-in
+shim `resolute#ShimRun`, overridable through |g:resolute_backend_fn|.
+
+------------------------------------------------------------------------------
+DEFAULT BACKEND SHIM                        *resolute-backend-shim*
+------------------------------------------------------------------------------
+
+The default backend function is `resolute#ShimRun`, backed by
+`provider/default/ai_backend_shim.py`.
+
+Contract ~
+The shim reads a JSON request on stdin and writes the replacement text on
+stdout. The request shape is:
+>
+    {
+      "endpoint_url": "https://...",
+      "api_key": "...",
+      "model": "...",
+      "messages": [{"role": "system"|"user", "content": "..."}],
+      "options": {"max_tokens": 16384, "request_timeout": 120, ...}
+    }
+<
+Exit status is 0 on success and non-zero on failure. Error messages are
+written to stderr in the shapes the resolver recognises:
+>
+    AI backend HTTP <code>: <message>
+    AI backend network error: <reason>
+    AI backend request timed out after <seconds> seconds
+<
+Transports ~
+    python   urllib.request (default; needs `+python3` in Vim).
+    curl     the `curl` executable (`--transport curl`).
+
+Retries and timeout ~
+    - The shim retries transient backend faults (HTTP 429 and HTTP 5xx) up to
+      `max_retries` (default 2), honouring the `Retry-After` header, with
+      `retry_delay` (default 2 seconds) as the base backoff (doubled on the
+      second retry).
+    - Client errors (HTTP 400, 401, 403, 404) are not retried.
+    - The request timeout defaults to 120 seconds and comes from the resolved
+      AI options.
+
+Settings ~
+Settings come from |g:resolute_shim|; empty values fall back to the AI role
+file, the backend-config global named from the role, and the token file:
+>
+    let g:resolute_shim = {
+          \ 'endpoint_url': '',
+          \ 'model': '',
+          \ 'api_key': '',
+          \ 'api_key_env': '',
+          \ 'token_file_path': '',
+          \ 'command': '',
+          \ 'transport': 'python',
+          \ 'max_retries': 2,
+          \ 'retry_delay': 2,
+          \ }
+<
+The shim helper path is anchored to the plugin installation root via the
+script-local variable `s:PLUGIN_ROOT`, so
+`provider/default/ai_backend_shim.py`
+is resolved absolutely and does not depend on the working directory of the
+conflicted buffer.
+
+------------------------------------------------------------------------------
+VIM-AI BACKEND                              *resolute-backend-vimai*
+------------------------------------------------------------------------------
+
+To keep using the AI editing runtime's own edit function, point
+|g:resolute_backend_fn| at it:
+>
+    let g:resolute_backend_fn = 'vim_ai#AIEditRun'
+<
+This requires the vim-ai plugin on the runtime path and a configured AI role
+file (|g:vim_ai_roles_config_file|). The role file wins over
+|g:resolute_config| for AI options, because the AI runtime merges
+configuration as `config_default + config_extension + role_config`.
+
+------------------------------------------------------------------------------
+CUSTOM BACKEND                             *resolute-backend-custom*
+------------------------------------------------------------------------------
+
+You can provide your own backend in two ways.
+
+1. A Vim function ~
+
+Set |g:resolute_backend_fn| to a user function name:
+>
+    let g:resolute_backend_fn = 'MyBackend#Edit'
+<
+The function must honour the same contract as `resolute#ShimRun`:
+
+    - It is a `range` function.
+    - It is called as `MyBackend#Edit(uses_range, config, instruction)`.
+    - `config` is the resolved AI configuration (including `options` and
+      `prompt`); `instruction` is the optional user guidance.
+    - It edits the current buffer in place (replacing the selected range) and
+      returns.
+    - On failure it throws; the resolver restores the conflict block.
+
+2. An external shim executable ~
+
+Point `g:resolute_shim.command` at your own command that speaks the same
+JSON-on-stdin / text-on-stdout contract described in
+|resolute-backend-shim|:
+>
+    let g:resolute_shim = {
+          \ 'command': 'python3 /path/to/my_backend.py',
+          \ 'transport': 'python',
+          \ }
+<
+The resolver forwards the request as JSON on stdin and replaces the range with
+the command's stdout. A non-zero exit status is treated as a backend error.
+
+============================================================================
+CONFIGURATION ........................................ *resolute-config*
+============================================================================
+
+See |g:resolute_config|, |g:resolute_unattended|,
+|g:resolute_backend_fn|, |g:resolute_shim|, |g:resolute_mode| and
+|g:resolute_retry_delay|.
+
+Budget defaults live in |g:resolute_config|:
+>
+    let g:resolute_config = {
+          \ 'options': {
+          \   'max_tokens': 16384,
+          \   'request_timeout': 120,
+          \ },
+          \ }
+<
+Note: the AI role file wins over both the resolver defaults and
+|g:resolute_config|; change runtime AI settings in the AI role file.
+
+------------------------------------------------------------------------------
+RESOLVER SETTINGS                              *resolute-settings*
+------------------------------------------------------------------------------
+
+*g:resolute_mode*          Default resolution mode (default 'ai').
+*g:resolute_backend_fn*    Backend function name (default 'resolute#ShimRun').
+*g:resolute_shim*          Shim settings dict (see |resolute-backend-shim|).
+*g:resolute_config*        AI option budget defaults.
+*g:resolute_unattended*    Unattended flag (default 0).
+*g:resolute_retry_delay*   Base retry backoff in seconds (default 2).
+*g:resolute_context_radius*      Nearby-context radius in lines (default 24).
+*g:resolute_max_stage_chars*     Per-stage prompt budget (default 5000).
+*g:resolute_max_guidance_chars*  Guidance prompt budget (default 5000).
+*g:resolute_max_grep_chars*      Related-symbol search budget (default 3500).
+
+------------------------------------------------------------------------------
+STANDALONE COMMAND CONFIGURATION          *resolute-config-standalone*
+------------------------------------------------------------------------------
+
+The headless `resolute` / `git resolute` command resolves its settings through
+a single chain; explicit CLI flags override the resolved value:
+
+    1. built-in defaults
+    2. git configuration scopes: `resolute.*` (global, then local)
+    3. user file:  $HOME/.config/.resoluterc
+    4. project file: <repo>/.resoluterc
+    5. explicit CLI flags
+
+Multi-word settings keys use the dash form in the git configuration scopes
+(`resolute.api-key`, `resolute.max-retries`, `resolute.retry-delay`);
+single-word keys such as `resolute.endpoint` are used as written. See
+`developer_reference/RESOLUTE.md` for the full flag and key reference.
+
+============================================================================
+MIGRATION ............................................ *resolute-migration*
+============================================================================
+
+The public names were renamed in one clean break. There is no compatibility
+shim: the old names no longer work. Each old command was the new name with a
+leading `AI`; the autoload module used its former snake_case stem; the old
+settings used the `g:ai_` prefix.
+
+    Element                 Old                        New ~
+    Single-block command    :AI + ResolveConflict      :ResolveConflict
+    Next-block command      :AI + ResolveNextConflict  :ResolveNextConflict
+    Batch command           :AI + ResolveAllConflicts  :ResolveAllConflicts
+    Status command          :AI + ResolveStatus        :ResolveStatus
+    Autoload namespace      former module stem         resolute#...
+    Autoload file           former module stem         autoload/resolute.vim
+    Settings prefix         g:ai_ + former stem        g:resolute_*
+
+The warning/status message prefix is now `[ResolveConflict]`.

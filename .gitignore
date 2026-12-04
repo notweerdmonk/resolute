@@ -1,3 +1,7 @@
 deps/
 test/tools/bats/
 __pycache__
+docs/vendor/
+docs/_site/
+docs/.jekyll-cache/
+docs/Gemfile.lock
