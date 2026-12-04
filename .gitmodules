@@ -1,0 +1,3 @@
+[submodule "test/tools/bats-core"]
+	path = test/tools/bats-core
+	url = https://github.com/bats-core/bats-core.git
