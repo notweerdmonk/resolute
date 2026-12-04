@@ -1,19 +1,25 @@
 "
-" resolute - AI assisted Git merge/rebase conflict resolution using vim
-" Copyright (C) 2026  notweerdmonk
+" MIT License
 "
-" This program is free software: you can redistribute it and/or modify
-" it under the terms of the GNU General Public License as published by
-" the Free Software Foundation, either version 3 of the License, or
-" (at your option) any later version.
+" Copyright (c) 2026 notweerdmonk
 "
-" This program is distributed in the hope that it will be useful,
-" but WITHOUT ANY WARRANTY; without even the implied warranty of
-" MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-" GNU General Public License for more details.
+" Permission is hereby granted, free of charge, to any person obtaining a copy
+" of this software and associated documentation files (the "Software"), to deal
+" in the Software without restriction, including without limitation the rights
+" to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+" copies of the Software, and to permit persons to whom the Software is
+" furnished to do so, subject to the following conditions:
 "
-" You should have received a copy of the GNU General Public License
-" along with this program.  If not, see <https://www.gnu.org/licenses/>.
+" The above copyright notice and this permission notice shall be included in all
+" copies or substantial portions of the Software.
+"
+" THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+" IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+" FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+" AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+" LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+" OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+" SOFTWARE.
 "
 
 " resolute.vim
@@ -26,43 +32,43 @@
 " asks vim-ai to edit that block in place.
 "
 " Examples:
-"   :AIResolveConflict
+"   :ResolveConflict
 "       Resolve the conflict block under the cursor.
 "
-"   :'<,'>AIResolveConflict
+"   :'<,'>ResolveConflict
 "       Resolve the block intersecting the visual selection.
 "
-"   :12,30AIResolveConflict Preserve the public API and existing error handling.
+"   :12,30ResolveConflict Preserve the public API and existing error handling.
 "       Resolve the block intersecting lines 12-30 with extra guidance.
 "
 " The AI edit changes the buffer in place. Review the result before writing,
 " staging, or continuing a rebase. Use :undo to revert the edit.
 "
-" This command expects vim-ai and its provider to be installed. It copies
-" g:vim_ai_edit, so configure that setting for OpenRouter as usual.
+" This command expects vim-ai and its AI backend to be installed. It copies
+" g:vim_ai_edit, so configure that setting for your AI backend as usual.
 
-if exists('g:loaded_ai_conflict_resolver')
+if exists('g:loaded_resolute')
   finish
 endif
-let g:loaded_ai_conflict_resolver = 1
+let g:loaded_resolute = 1
 
-" Maximum context sizes are character limits, not model-token limits.
-if !exists('g:ai_conflict_resolver_context_radius')
-  let g:ai_conflict_resolver_context_radius = 24
+" Maximum context sizes are character limits, not AI-context-token limits.
+if !exists('g:resolute_context_radius')
+  let g:resolute_context_radius = 24
 endif
-if !exists('g:ai_conflict_resolver_max_stage_chars')
-  let g:ai_conflict_resolver_max_stage_chars = 5000
+if !exists('g:resolute_max_stage_chars')
+  let g:resolute_max_stage_chars = 5000
 endif
-if !exists('g:ai_conflict_resolver_max_guidance_chars')
-  let g:ai_conflict_resolver_max_guidance_chars = 5000
+if !exists('g:resolute_max_guidance_chars')
+  let g:resolute_max_guidance_chars = 5000
 endif
-if !exists('g:ai_conflict_resolver_max_grep_chars')
-  let g:ai_conflict_resolver_max_grep_chars = 3500
+if !exists('g:resolute_max_grep_chars')
+  let g:resolute_max_grep_chars = 3500
 endif
 
 function! s:Warn(message) abort
   echohl WarningMsg
-  echomsg '[AIResolveConflict] ' . a:message
+  echomsg '[ResolveConflict] ' . a:message
   echohl None
 endfunction
 
@@ -214,7 +220,7 @@ function! s:ReadGuidance(root, relative_path) abort
     call add(l:chunks, join(readfile(l:contributing, '', 120), "\n"))
   endif
 
-  return s:Clip(join(l:chunks, "\n"), g:ai_conflict_resolver_max_guidance_chars)
+  return s:Clip(join(l:chunks, "\n"), g:resolute_max_guidance_chars)
 endfunction
 
 function! s:ReadStage(root, relative_path, stage) abort
@@ -227,7 +233,7 @@ function! s:ReadStage(root, relative_path, stage) abort
 endfunction
 
 function! s:NearbyContext(lines, block) abort
-  let l:radius = max([0, g:ai_conflict_resolver_context_radius])
+  let l:radius = max([0, g:resolute_context_radius])
   let l:first = max([1, a:block.start - l:radius])
   let l:last = min([len(a:lines), a:block.end + l:radius])
   let l:context = []
@@ -288,11 +294,11 @@ function! s:RelatedSymbols(root, relative_path, lines, block) abort
     endif
   endfor
 
-  return s:Clip(join(l:chunks, "\n"), g:ai_conflict_resolver_max_grep_chars)
+  return s:Clip(join(l:chunks, "\n"), g:resolute_max_grep_chars)
 endfunction
 
 function! s:BuildConfig() abort
-  " Start with vim-ai's configured edit provider/model, then apply optional
+  " Start with vim-ai's configured edit AI options, then apply optional
   " resolver-specific overrides without discarding its existing options.
   let l:config = deepcopy(get(g:, 'vim_ai_edit', {}))
   if type(l:config) != type({})
@@ -302,7 +308,7 @@ function! s:BuildConfig() abort
     let l:config.options = {}
   endif
 
-  let l:overrides = get(g:, 'ai_conflict_resolver_config', {})
+  let l:overrides = get(g:, 'resolute_config', {})
   if type(l:overrides) == type({})
     for [l:key, l:value] in items(l:overrides)
       if l:key ==# 'options' && type(l:value) == type({})
@@ -352,7 +358,7 @@ function! s:ResolveConflict(first, last, user_guidance) abort
   let l:stage2 = s:ReadStage(l:root, l:relative_path, 2)
   let l:stage3 = s:ReadStage(l:root, l:relative_path, 3)
 
-  let l:stage_limit = g:ai_conflict_resolver_max_stage_chars
+  let l:stage_limit = g:resolute_max_stage_chars
   let l:guidance = s:ReadGuidance(l:root, l:relative_path)
   let l:nearby = s:NearbyContext(l:lines, l:block)
   let l:related = s:RelatedSymbols(
@@ -420,8 +426,8 @@ function! s:ResolveConflict(first, last, user_guidance) abort
     return
   endtry
 
-  echomsg '[AIResolveConflict] Review the edited block before writing or staging.'
+  echomsg '[ResolveConflict] Review the edited block before writing or staging.'
 endfunction
 
-command! -range -nargs=* AIResolveConflict
+command! -range -nargs=* ResolveConflict
       \ call <SID>ResolveConflict(<line1>, <line2>, <q-args>)
