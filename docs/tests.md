@@ -19,6 +19,15 @@ The runner (`test/run.sh`):
    `test/tools/bats/bin/bats` is present.
 4. Prints `ALL TESTS PASSED` and exits 0, or `TESTS FAILED` and exits 1.
 
+### Continuous integration
+
+GitHub Actions runs the suite on every push and pull request
+(`.github/workflows/test.yml`): it checks out the `bats-core` submodule, installs
+`vim-nox` (for `+python3`), installs bats into `test/tools/bats` via
+`test/tools/bats-core/install.sh`, and runs `./test/run.sh`. A separate
+`.github/workflows/lint.yml` runs `shellcheck` over the shell scripts and
+`python3 -m py_compile` over the Python sources.
+
 The runner exports `RESOLUTE_ROOT` (the repository root) so fixtures and the bats
 `setup()` can derive paths without hardcoding the checkout directory.
 

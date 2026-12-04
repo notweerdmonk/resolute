@@ -99,7 +99,6 @@ RESOLUTE_AI_API_KEY="${RESOLUTE_AI_API_KEY:-}"
 # Script path, directory and name
 # Resolve the script's filename and directory.
 scriptpath="$(realpath "${BASH_SOURCE[0]}")"
-scriptdir="$(dirname "$scriptpath")"
 scriptname="$(basename "$scriptpath")"
 
 # Functions
@@ -145,8 +144,6 @@ resolute-plugin-file() {
 }
 
 resolute-plugin-dir() {
-  local script_path=''
-
   if [[ -n "${RESOLUTE_PLUGIN_PATH:-}" && -d "$RESOLUTE_PLUGIN_PATH" && -r "$RESOLUTE_PLUGIN_PATH" ]]; then
     printf '%s\n' "$RESOLUTE_PLUGIN_PATH"
     return 0
@@ -262,6 +259,7 @@ git-resolve-vim() {
 
   for f in "$@"; do
     printf "Launching vim resolve (%s) for %s\n" "$mode" "$f"
+    # shellcheck disable=SC2206
     local -a command=(
       env RESOLUTE_PLUGIN_FILE="\"$plugin\""
       $vim_cmd
@@ -317,7 +315,7 @@ resolve-conflicts() {
     return 255
   }
   printf "%s" "Resolving conflicts for"
-  printf "%s\n" "${conflicts[@]}\n"
+  printf "%s\n" "${conflicts[@]}"
 
   git-resolve-vim "$select" "${conflicts[@]}"
   echo

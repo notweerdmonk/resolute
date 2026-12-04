@@ -33,7 +33,6 @@ for t in "$TEST_DIR"/test_*.vim; do
   fi
 done
 
-PY_TESTS="$TEST_DIR/py/test_shim.py"
 for t in "$TEST_DIR"/py/test_*.py; do
   name="$(basename "$t" .py)"
   if command -v python3 >/dev/null 2>&1 && [[ -f "$t" ]]; then

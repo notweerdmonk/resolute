@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Install Vim with +python3
+        run: sudo apt-get update && sudo apt-get install -y vim-nox
+
+      - name: Install bats into test/tools/bats
+        run: mkdir -p test/tools/bats && test/tools/bats-core/install.sh test/tools/bats
+
+      - name: Run offline test suite
+        run: ./test/run.sh
