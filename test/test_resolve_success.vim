@@ -30,7 +30,7 @@ endif
 if g:stub_instruction !~# 'Resolve the selected Git conflict block'
   let g:pass = 0
 endif
-if get(g:stub_config, 'options', {})->get('max_tokens') != 16384
+if get(get(g:stub_config, 'options', {}), 'max_tokens') != 16384
   let g:pass = 0
 endif
 if stridx(get(g:stub_config, 'prompt', ''), 'Repository operation') < 0

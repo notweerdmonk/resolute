@@ -22,6 +22,8 @@
 " SOFTWARE.
 "
 
+scriptencoding utf-8
+
 " resolute.vim — defaults and user commands.
 "
 " Loaded automatically by Vim once this directory is on 'runtimepath'

@@ -25,8 +25,10 @@ GitHub Actions runs the suite on every push and pull request
 (`.github/workflows/test.yml`): it checks out the `bats-core` submodule, installs
 `vim-nox` (for `+python3`), installs bats into `test/tools/bats` via
 `test/tools/bats-core/install.sh`, and runs `./test/run.sh`. A separate
-`.github/workflows/lint.yml` runs `shellcheck` over the shell scripts and
-`python3 -m py_compile` over the Python sources.
+`.github/workflows/lint.yml` runs `shellcheck` over the shell scripts, `vint`
+(`.vint`, style severity) over the Vimscript, a headless `vim -Nu NONE -es
+-c 'source plugin/resolute.vim'` smoke check, and `python3 -m py_compile` over
+the Python sources.
 
 The runner exports `RESOLUTE_ROOT` (the repository root) so fixtures and the bats
 `setup()` can derive paths without hardcoding the checkout directory.

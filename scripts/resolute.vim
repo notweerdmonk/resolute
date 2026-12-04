@@ -22,6 +22,8 @@
 " SOFTWARE.
 "
 
+scriptencoding utf-8
+
 " resolute.vim
 " notweerdmonk 2026
 "

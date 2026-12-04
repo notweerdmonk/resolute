@@ -22,6 +22,8 @@
 " SOFTWARE.
 "
 
+scriptencoding utf-8
+
 " resolute.vim — implementation of the AI-assisted Git conflict resolver.
 "
 " Public entry points (autoload names):

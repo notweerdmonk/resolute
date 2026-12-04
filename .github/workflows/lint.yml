@@ -13,8 +13,17 @@ jobs:
       - name: Install shellcheck
         run: sudo apt-get update && sudo apt-get install -y shellcheck
 
+      - name: Install vint
+        run: python3 -m pip install --user vim-vint
+
       - name: Shellcheck shell scripts
         run: shellcheck scripts/*.bash test/run.sh
+
+      - name: Lint Vimscript (vint, style)
+        run: ~/.local/bin/vint plugin autoload scripts test
+
+      - name: Vim headless source check
+        run: vim -Nu NONE -es -c 'source plugin/resolute.vim' -c 'qa!'
 
       - name: Byte-compile Python sources
         run: python3 -m py_compile scripts/resolute.py provider/default/ai_backend_shim.py test/py/*.py
