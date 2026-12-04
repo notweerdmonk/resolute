@@ -1,39 +1,84 @@
-# resolute-vim
+# resolute
 
-AI-assisted Git merge / rebase conflict resolution for Vim, built on the
-AI editing runtime.
+AI-assisted Git merge / rebase conflict resolution. resolute is **not just a Vim
+plugin** — it is a small tool with four delivery surfaces that all share one
+backend execution layer:
 
-`mergiraf` remains the merge driver. The resolute only sees conflicts that
-`mergiraf` could not resolve structurally.
+- a **Vim plugin** (`plugin/resolute.vim` + `autoload/resolute.vim`),
+- a **standalone single-file Vim script** (`scripts/resolute.vim`),
+- a **bash shell helper** (`scripts/resolute.bash`),
+- a **standalone Python 3 command** (`scripts/resolute.py`, exposed as
+  `git resolute` via `scripts/git-resolute`),
+
+backed by a **default backend shim** (`provider/default/ai_backend_shim.py`).
+
+`mergiraf` remains the merge driver. resolute only sees conflicts that `mergiraf`
+could not resolve structurally.
 
 ```
-git merge / git rebase
-        │
-        ▼
-  mergiraf (driver)  ── clean ──► git add / continue
-        │
-   conflict left
-        ▼
-  resolute (this plugin)
-        │
-        ├── interactive: :ResolveConflict   (one block, human reviews)
-        └── unattended: :ResolveAllConflicts (every block, stop on failure)
+                       git merge / git rebase
+                                 │
+                                 ▼
+                       ┌───────────────────┐
+                       │ mergiraf (driver) │  structural merge
+                       └─────────┬─────────┘
+                                 │
+                     ┌───────────┴───────────┐
+                     │                       │
+                clean merge            conflict left
+                     │                       │
+                     ▼                       ▼
+            git add / continue        ┌─────────────┐
+                                      │  resolute   │
+                                      └──────┬──────┘
+                                             │
+         ┌───────────────────────┬───────────┴───────────┐
+         │                       │                       │
+     Vim plugin           standalone file           shell helper
+  :ResolveConflict     scripts/resolute.vim     scripts/resolute.bash
+  :ResolveAllConflicts
+         │                       │                       │
+         │                       └───────────┬───────────┘
+         ▼                                   │
+  ┌────────────┐                       standalone CLI
+  │   vim-ai   │                  resolute / git resolute
+  │ (any other │                   (scripts/resolute.py)
+  │  LLM agent │                             │
+  │  for Vim)  │                             ▼
+  └────────────┘          ┌─────────────────────────────────────┐
+                          │           backend shim              │
+                          │ provider/default/ai_backend_shim.py │
+                          │  (JSON on stdin → text on stdout)   │
+                          └─────────────────────────────────────┘
 ```
+
+## Delivery surfaces
+
+| Surface | Entry point | Requires |
+|---|---|---|
+| Vim plugin (recommended) | `plugin/resolute.vim` + `autoload/resolute.vim` | Vim 8.2+ |
+| Standalone Vim file | `scripts/resolute.vim` | Vim 8.2+ |
+| Shell helper | `scripts/resolute.bash` | bash |
+| Standalone CLI | `scripts/resolute.py` (`git resolute`) | Python 3 |
+| Backend shim (default) | `provider/default/ai_backend_shim.py` | Python 3 or `curl` |
+
+All surfaces resolve conflicts through the same backend contract: a JSON request
+over stdin, replacement text over stdout.
 
 ## Requirements
 
-- Vim 8.2+ with python3 support
-- The AI editing runtime on the runtime path
-- An AI service key (via its config file or an environment variable)
+- **Vim plugin / standalone Vim file:** Vim 8.2+ (with `+python3` if you use the
+  built-in shim transport `python`).
+- **Standalone CLI:** Python 3.
+- **Shell helper:** bash.
+- **Backend shim:** Python 3 (default `python` transport) or the `curl` executable
+  (`curl` transport).
+- An AI service key (via its config file, an environment variable, or a token
+  file).
 - [`mergiraf`](https://github.com/mermadi/mergiraf) installed and configured as
-  the merge driver for the languages you resolve
+  the merge driver for the languages you resolve.
 
 ## Installation
-
-resolute can be loaded either as the **full plugin**
-(`plugin/resolute.vim` + `autoload/resolute.vim`) or as the **standalone
-single-file plugin** (`scripts/resolute.vim`). The full plugin is the
-recommended form.
 
 ### Full plugin (recommended)
 
@@ -65,7 +110,7 @@ With the classic runtime-path command:
 set runtimepath^=/home/weerdmonk/Projects/resolute-vim
 ```
 
-As a native package ( Vim 8+ ):
+As a native package (Vim 8+):
 
 ```bash
 git clone https://github.com/weerdmonk/resolute-vim.git \
@@ -115,6 +160,32 @@ are user-specific.
 > command set (`:ResolveNextConflict`, `:ResolveAllConflicts`, `:ResolveStatus`)
 > load the full plugin instead.
 
+### Standalone CLI (`resolute` / `git resolute`)
+
+The CLI is a Python 3 script with no install step:
+
+```bash
+python3 scripts/resolute.py <file>
+```
+
+To expose it as the git subcommand `git resolute`, put the `scripts/` directory on
+your `PATH` (or symlink `scripts/git-resolute` into a directory on your `PATH`):
+
+```bash
+export PATH="/home/<you>/Projects/resolute-vim/scripts:$PATH"
+git resolute <file>
+```
+
+### Shell helper
+
+Source the helper, then call its functions:
+
+```bash
+source scripts/resolute.bash
+resolve-conflicts [left|right|base|upstream|ai]
+continue-rebase-and-resolve [-d SECONDS] [left|right|base|upstream|ai]
+```
+
 ### Runcommand / vimrc files
 
 A vimrc that loads the full plugin from a checkout, for example `~/.vimrc` or
@@ -137,7 +208,7 @@ shim**, so the old command, function, and setting names no longer work.
 
 The rename is mechanical:
 
-- Each command is the new name with a leading `AI`; for example, the old
+- Each command is the new name with the leading `AI` removed; for example, the old
   single-block command was `:AI` followed by `ResolveConflict`.
 - The autoload module was renamed to `resolute`, so the function namespace is
   now `resolute#...` instead of the former snake_case module stem.
@@ -152,21 +223,9 @@ The rename is mechanical:
 | Status command | `:AI` + `ResolveStatus` | `:ResolveStatus` |
 | Autoload namespace | former snake_case module stem | `resolute#...` |
 | Autoload file | former snake_case module stem | `autoload/resolute.vim` |
-| Settings prefix | `g:ai_` + former module stem | `g:resolute_*` |
+| Settings prefix | `g:ai_` + former stem | `g:resolute_*` |
 
 The warning/status message prefix is now `[ResolveConflict]`.
-
-## Documentation
-
-| Document | Contents |
-|---|---|
-| `docs/guide.md` | User guide: install, quick start, modes, backend config, CLI, troubleshooting. |
-| `docs/api.md` | API reference: commands, autoload functions, settings, backend contract, CLI flags. |
-| `docs/architecture.md` | Architecture and design decisions. |
-| `docs/tests.md` | Testing methodology and coverage. |
-| `docs/review.md` | Source code review methodology. |
-| `doc/resolute.txt` | Vim help (`:help resolute.txt`). |
-| `developer_reference/RESOLUTE.md` | Standalone `resolute` / `git resolute` reference. |
 
 ## Configuration
 
@@ -237,17 +296,10 @@ instead of silently disabling the feature.
 
 The default backend function is the built-in shim `resolute#ShimRun`,
 set via `g:resolute_backend_fn` (default value
-`'resolute#ShimRun'`).
+`'resolute#ShimRun'`). It runs `provider/default/ai_backend_shim.py`, which reads
+the AI role file and the backend-config global for the endpoint, the response and
+the token.
 
-You can still override it, for example to keep using the editing runtime's own
-function:
-
-```vim
-let g:resolute_backend_fn = 'vim_ai#AIEditRun'
-```
-
-The shim runs `provider/default/ai_backend_shim.py`, which reads the AI role
-file and the backend-config global for the endpoint, the response and the token.
 The transport is resolved from `g:resolute_shim` via the `transport`
 key (default `'python'`) and forwarded to the helper as `--transport curl`; the
 accepted values are `python` (the default, needs the `python3` support in your
@@ -396,6 +448,8 @@ therefore keeps `max_tokens` and drops the redundant `effort`, with
 
 ## Usage
 
+### Vim commands
+
 Interactive (single block at cursor):
 
 ```vim
@@ -416,36 +470,13 @@ Status:
 :ResolveStatus
 ```
 
-### Shell helper
-
-After sourcing `scripts/resolute.bash`:
-
-```bash
-resolve-conflicts [left|right|base|upstream|ai]      # batch helper
-continue-rebase-and-resolve [-d SECONDS] [left|right|base|upstream|ai]
-```
-
-## Standalone resolute command
-
-Besides the Vim plugin and the shell helper, the repository ships a standalone
-conflict-resolution command, `resolute`, exposed to Git as the `git resolute`
-subcommand.
-
-### What it is
-
-`resolute` is a standalone command that resolves conflicted files through the
-same backend execution layer used by the Vim plugin. For each target file it
-detects the conflict block, sends the block plus repository context to the
-backend through the built-in backend helper (a JSON request over stdin, with
-retries and a request timeout), and on success writes the resolved content back
-into the file and stages it with `git add`.
-
-### Usage
+### Standalone CLI
 
 Resolve a single conflicted file (absolute or repository-relative path):
 
 ```bash
 resolute src/lib/conflict.c
+git resolute src/lib/conflict.c
 ```
 
 Resolve every conflicted file in the current repository (batch):
@@ -454,32 +485,14 @@ Resolve every conflicted file in the current repository (batch):
 resolute
 ```
 
-Use the git subcommand form:
+Flags:
 
 ```bash
-git resolute src/lib/conflict.c
+resolute <file> -g <guidance> --mode <mode> --backend <command> \
+        --endpoint <url> --api-key <key> --model <model> \
+        --transport <python|curl> --max-retries <n> --retry-delay <seconds> \
+        --config <file>
 ```
-
-### Enabling the `git resolute` subcommand
-
-`git resolute` is provided by the `scripts/git-resolute` wrapper, which delegates
-to the standalone CLI. Git discovers subcommands as `git-<name>`, so make the
-`scripts/` directory of this checkout available on your `PATH` (or symlink
-`scripts/git-resolute` into a directory on your `PATH`), then run:
-
-```bash
-git resolute <file>
-```
-
-### Modes
-
-`resolute --mode <mode>` selects how a conflict block gets resolved:
-
-- `ai` — LLM resolution through the backend (default).
-- `left` / `right` / `base` / `upstream` — deterministic side selection, no
-  backend call.
-
-### Configuration
 
 `resolute` resolves its settings through a single chain; explicit CLI flags
 override the resolved value:
@@ -508,13 +521,7 @@ A project file uses the `[resolute]` section, for example:
 mode = ai
 ```
 
-### Backend wiring
-
-The default backend runs the built-in helper via JSON on stdin; retries and the
-request timeout come from the resolved backend settings (defaults: two retries,
-two seconds base backoff).
-
-### Exit codes and failure policy
+Exit codes and failure policy:
 
 - Exit `0` — resolved, or nothing to do (no conflicted file found).
 - Exit `1` — resolution failed (backend error, empty response, response still
@@ -524,6 +531,15 @@ two seconds base backoff).
 The failure policy matches the plugin: the conflict block is never silently
 deleted. An empty backend response or a response that still carries conflict
 markers leaves the file untouched and the run exits non-zero.
+
+### Shell helper
+
+After sourcing `scripts/resolute.bash`:
+
+```bash
+resolve-conflicts [left|right|base|upstream|ai]      # batch helper
+continue-rebase-and-resolve [-d SECONDS] [left|right|base|upstream|ai]
+```
 
 ## Behaviour
 
@@ -547,14 +563,29 @@ markers leaves the file untouched and the run exits non-zero.
 - **Repository context**: the prompt includes the operation, both revisions with
   subjects/bodies, base revision, and bounded per-file history.
 
-## Tests
+## Testing
 
 ```bash
 ./test/run.sh
 ```
 
-The suite runs plain `vim -Nu NONE -es` scripts and stubs the AI edit call;
-no network access is required.
+The suite runs plain `vim -Nu NONE -es` scripts, Python unit tests, and a bats
+suite; it stubs the AI edit call, so no network access is required. GitHub
+Actions runs it on every push and pull request (`.github/workflows/test.yml`),
+alongside `shellcheck`, `vint` (Vimscript), a headless Vim smoke check, and
+`py_compile` (`.github/workflows/lint.yml`).
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| `docs/guide.md` | User guide: install, quick start, modes, backend config, CLI, troubleshooting. |
+| `docs/api.md` | API reference: commands, autoload functions, settings, backend contract, CLI flags. |
+| `docs/architecture.md` | Architecture and design decisions. |
+| `docs/tests.md` | Testing methodology and coverage. |
+| `docs/review.md` | Source code review methodology. |
+| `doc/resolute.txt` | Vim help (`:help resolute.txt`). |
+| `developer_reference/RESOLUTE.md` | Standalone `resolute` / `git resolute` reference. |
 
 ## Help
 
@@ -564,7 +595,7 @@ modeline `vim:tw=78:ts=8:noet:ft=help:norl:`).
 Generate the tag file and read the help:
 
 ```bash
-vim -Nu NONE -es -c 'helptags /home/weerdmonk/Projects/resolute-vim/doc' -c 'qa!'
+vim -Nu NONE -es -c 'helptags /path/to/resolute-vim/doc' -c 'qa!'
 :help resolute.txt
 ```
 
