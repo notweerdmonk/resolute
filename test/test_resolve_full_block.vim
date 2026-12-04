@@ -1,0 +1,45 @@
+let s:root = exists('$RESOLUTE_ROOT') ? $RESOLUTE_ROOT : expand('<sfile>:p:h:h')
+if empty(s:root)
+  echoerr 'RESOLUTE_ROOT is not set and <sfile> could not be expanded'
+  qa!
+endif
+execute 'set runtimepath^=' . fnameescape(s:root . '/test/stub')
+execute 'set runtimepath+=' . fnameescape(s:root)
+execute 'source ' . fnameescape(s:root . '/plugin/resolute.vim')
+let g:resolute_backend_fn = 'vim_ai#AIEditRun'
+
+let g:stub_calls = 0
+let g:stub_result = "resolved content\nsecond line"
+let g:pass = 1
+
+execute 'edit ' . fnameescape(s:root . '/scratch/tmp_testrepo/f.txt')
+call setline(1, ['preamble one', 'preamble two', '<<<<<<< LEFT', 'a', '=======', 'b', '>>>>>>> RIGHT', 'tail'])
+let g:r = resolute#ResolveConflict(3, 7, '')
+if g:r != 0
+  let g:pass = 0
+endif
+if g:stub_calls != 1
+  let g:pass = 0
+endif
+if g:stub_first != 3 || g:stub_last != 7
+  let g:pass = 0
+endif
+if g:stub_uses != 1
+  let g:pass = 0
+endif
+let g:buf = getline(1, '$')
+if len(g:buf) != 5
+  let g:pass = 0
+endif
+if g:buf[0] !=# 'preamble one' || g:buf[1] !=# 'preamble two'
+  let g:pass = 0
+endif
+if g:buf[2] !=# 'resolved content' || g:buf[3] !=# 'second line'
+  let g:pass = 0
+endif
+if g:buf[4] !=# 'tail'
+  let g:pass = 0
+endif
+
+call writefile([g:pass ? 'PASS' : 'FAIL'], '/tmp/avr-tests/test_resolve_full_block.txt')
+qa!
